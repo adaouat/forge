@@ -73,6 +73,12 @@ runs:
           V=$(HERAUT_FILE=/tmp/heraut-version.yml heraut version next)
           echo "VERSION_OVERRIDDEN=false" >> "$GITHUB_ENV"
         fi
+        # $V derives from the version input and goes to $GITHUB_ENV: accept a single version-shaped
+        # token only, so no newline or "=" can smuggle in another variable.
+        if [[ ! "$V" =~ ^[0-9A-Za-z][0-9A-Za-z.+-]*$ ]]; then
+          echo "::error::heraut resolved an invalid version: ${V@Q}"
+          exit 1
+        fi
         echo "VERSION=$V" >> "$GITHUB_ENV"
         echo "version=$V" >> "$GITHUB_OUTPUT"
         echo "tag=$V" >> "$GITHUB_OUTPUT"
