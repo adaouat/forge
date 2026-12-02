@@ -73,7 +73,8 @@ hk fix -S <linter> # target one linter (e.g. hk fix -S golangci-lint, hk fix -S 
 Pin exact versions everywhere — no `latest` in mise config, `go.mod`, or CI workflows.
 
 **Exceptions** — format/lint or editor tooling with no API surface that could break the
-build may use `latest`: `pkl`, `tombi`, `typos`, `yamlfmt`, `gopls` (and similar LSP tools).
+build may use `latest`: `pkl`, `tombi`, `typos`, `yamlfmt`, `jactionlint`, `shellcheck`, `govulncheck`,
+`gopls` (and similar LSP tools).
 
 ## GitHub Actions
 
