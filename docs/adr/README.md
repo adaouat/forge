@@ -18,8 +18,8 @@ ADRs document significant architectural choices: what was decided, why, and what
 | [0012](0012-whatsnew-changelog.md) | `whatsnew`: in-terminal changelog after the update check | Accepted |
 | [0013](0013-exitcode-summary-and-full-error.md) | `exitcode.ExitError` summary/full-error split | Accepted |
 | [0014](0014-heraut-replaces-cocogitto-and-git-cliff.md) | `heraut` replaces `cocogitto`/`git-cliff` in the canonical tool stack | Accepted |
-| [0015](0015-shared-release-build-and-publish.md) | Shared release build and publish via composite actions | Accepted (amended by 0017) |
+| [0015](0015-shared-release-build-and-publish.md) | Shared release build and publish via composite actions | Accepted (amended by 0017, 0019) |
 | [0016](0016-config-resolver-expands-home.md) | `config.Resolver` expands a leading `~` | Accepted |
 | [0017](0017-release-build-private-repositories.md) | `release-build` skips provenance in private repositories | Accepted |
 | [0018](0018-release-build-owns-the-sboms.md) | `release-build` generates CycloneDX SBOMs to BSI TR-03183-2 | Proposed |
-| [0019](0019-release-build-signs-and-notarizes-macos.md) | `release-build` signs and notarizes the macOS binaries | Proposed |
+| [0019](0019-release-build-signs-and-notarizes-macos.md) | `release-build` signs and notarizes the macOS binaries | Accepted |

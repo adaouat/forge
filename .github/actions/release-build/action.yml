@@ -1,6 +1,6 @@
 name: Release build
 description: >-
-  Shared build stage for the family's heraut-driven releases: goreleaser (build-only), versioned binaries collected into dist/, build provenance attestation, and a packslip manifest — everything `heraut release` uploads. Runs after release-setup (it reads $VERSION). The caller's job needs contents, id-token and attestations write permissions. A private repository skips attestation and packslip (forge ADR-0017) and needs only contents write. See forge ADR-0015.
+  Shared build stage for the family's heraut-driven releases: goreleaser (build-only), versioned binaries collected into dist/, build provenance attestation, and a packslip manifest — everything `heraut release` uploads. Runs after release-setup (it reads $VERSION). The caller's job needs contents, id-token and attestations write permissions. A private repository skips attestation and packslip (forge ADR-0017) and needs only contents write. With the five macos-* inputs set, goreleaser signs and notarizes the darwin binaries (forge ADR-0019). See forge ADR-0015.
 inputs:
   app:
     description: Binary name (goreleaser project_name); versioned assets are named <app>_<version>_<os>_<arch>.
@@ -8,6 +8,28 @@ inputs:
   github-token:
     description: Token for goreleaser and packslip.
     required: true
+  # ADR-0019: all five or none. The caller's .goreleaser.yml needs the notarize.macos block
+  # from forge's goreleaser.sample.yml, which reads them under their MACOS_* names.
+  macos-sign-p12:
+    description: Base64 of the Developer ID Application .p12 (certificate and private key).
+    required: false
+    default: ""
+  macos-sign-password:
+    description: Password of the .p12.
+    required: false
+    default: ""
+  macos-notary-issuer-id:
+    description: App Store Connect API issuer ID.
+    required: false
+    default: ""
+  macos-notary-key-id:
+    description: App Store Connect API key ID.
+    required: false
+    default: ""
+  macos-notary-key:
+    description: Base64 of the App Store Connect API key (.p8).
+    required: false
+    default: ""
 
 outputs:
   artifacts:
@@ -17,17 +39,78 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Build binaries
+    # goreleaser signs without notarizing, silently, when only the notary values are missing.
+    # Refuse any partial set so a missing secret can never ship a signed, un-notarized binary.
+    - name: Check macOS signing inputs
+      id: signing
+      shell: bash
+      env:
+        MACOS_SIGN_P12: ${{ inputs.macos-sign-p12 }}
+        MACOS_SIGN_PASSWORD: ${{ inputs.macos-sign-password }}
+        MACOS_NOTARY_ISSUER_ID: ${{ inputs.macos-notary-issuer-id }}
+        MACOS_NOTARY_KEY_ID: ${{ inputs.macos-notary-key-id }}
+        MACOS_NOTARY_KEY: ${{ inputs.macos-notary-key }}
+      run: |-
+        missing=()
+        for name in MACOS_SIGN_P12 MACOS_SIGN_PASSWORD MACOS_NOTARY_ISSUER_ID MACOS_NOTARY_KEY_ID MACOS_NOTARY_KEY; do
+          [[ -n "${!name}" ]] || missing+=("$name")
+        done
+        case ${#missing[@]} in
+          0) echo "signed=true" >> "$GITHUB_OUTPUT" ;;
+          5) echo "signed=false" >> "$GITHUB_OUTPUT" ;;
+          *)
+            printf -v list '%s, ' "${missing[@]}"
+            echo "::error::macOS signing needs all five macos-* inputs or none; missing: ${list%, } (forge ADR-0019)"
+            exit 1
+            ;;
+        esac
+
+    - name: Install GoReleaser
       uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
       with:
         # Exact pin: 2.18.0–2.18.1 broke GORELEASER_CURRENT_TAG for a not-yet-created tag,
         # which this build-then-release order always hits (goreleaser#7124).
         # Keep in step with go-ci.yml's goreleaser check.
         version: "2.20.3"
-        args: release --clean --skip=publish,announce,validate
+        install-only: true
+
+    # Run directly rather than through goreleaser-action so the log can be kept: the
+    # notarization check below reads it.
+    - name: Build binaries
+      shell: bash
       env:
         GORELEASER_CURRENT_TAG: ${{ env.VERSION }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        GORELEASER_LOG: ${{ runner.temp }}/goreleaser.log
+        MACOS_SIGN_P12: ${{ inputs.macos-sign-p12 }}
+        MACOS_SIGN_PASSWORD: ${{ inputs.macos-sign-password }}
+        MACOS_NOTARY_ISSUER_ID: ${{ inputs.macos-notary-issuer-id }}
+        MACOS_NOTARY_KEY_ID: ${{ inputs.macos-notary-key-id }}
+        MACOS_NOTARY_KEY: ${{ inputs.macos-notary-key }}
+      run: goreleaser release --clean --skip=publish,announce,validate 2>&1 | tee "$GORELEASER_LOG"
+
+    # goreleaser fails only on a rejected or invalid submission. When its wait runs out it logs
+    # "notarize timeout" and goes on, and the release is immutable once published (ADR-0019).
+    # So each darwin binary must have its own "notarized" line. This is a positive match: if
+    # goreleaser rewords the line, the release fails instead of shipping unchecked.
+    - name: Confirm notarization
+      id: notarized
+      if: steps.signing.outputs.signed == 'true'
+      shell: bash
+      env:
+        GORELEASER_LOG: ${{ runner.temp }}/goreleaser.log
+      run: |-
+        notarized=$(sed -E $'s/\x1b\[[0-9;]*m//g' "$GORELEASER_LOG" | sed -nE 's/^.* notarized +binary=([^ ]+)$/\1/p')
+        pending=()
+        while IFS= read -r path; do
+          grep -Fxq -- "$path" <<<"$notarized" || pending+=("$path")
+        done < <(jq -r '.[] | select(.type == "Binary" and .goos == "darwin") | .path' dist/artifacts.json)
+        if [[ ${#pending[@]} -gt 0 ]]; then
+          for path in "${pending[@]}"; do
+            echo "::error::notarization not confirmed for $path (timed out, still pending, or goreleaser's log changed); nothing was released (forge ADR-0019)"
+          done
+          exit 1
+        fi
 
     # builds.binary is plain <app> (so the Homebrew cask installs under that name), so the
     # versioned asset names only exist in artifacts.json. The same list feeds packslip, which
@@ -50,6 +133,14 @@ runs:
           exit 1
         fi
         echo "artifacts=${artifacts[*]}" >> "$GITHUB_OUTPUT"
+
+    - name: Warn on unsigned macOS binaries
+      if: steps.signing.outputs.signed != 'true'
+      shell: bash
+      run: |-
+        if jq -e '[.[] | select(.type == "Binary" and .goos == "darwin")] | length > 0' dist/artifacts.json >/dev/null; then
+          echo "::warning::darwin binaries are not signed or notarized: pass the five macos-* inputs (forge ADR-0019)."
+        fi
 
     # Attestations in a private repository need GitHub Enterprise Cloud, and packslip always signs
     # through the public Sigstore instance, whose Rekor log would publish the private repo's

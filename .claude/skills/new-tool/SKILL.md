@@ -235,8 +235,9 @@ heraut releases the whole family. This part is template-copy, not generated — 
 - **`.goreleaser.yml`** — copy `docs/guides/goreleaser.sample.yml`, replace every `<app>` with
   `<tool>`, fill the description. Keep `builds.binary` **plain** so the Homebrew cask installs as
   `<tool>`. The tool needs a `LICENSE.md` (the `homebrew` archive fails without it) and `syft`
-  pinned in `.config/mise/config.toml` (SBOMs). **PAUSE — Gatekeeper hook:** the sample's
-  quarantine-strip cask hook is commented out; enabling it bypasses a macOS check — the user's call.
+  pinned in `.config/mise/config.toml` (SBOMs). Keep the sample's `notarize.macos` block with
+  `ids: [<tool>]`: the darwin binaries are signed and notarized (ADR-0019). No quarantine-strip
+  cask hook.
 - **`.config/heraut.yml`** — beyond step 1's repository edit, add `release.assets` exactly as
   listed in `distribution.md` ("The release workflow"): raw binaries, the `homebrew` `.tar.gz`
   archives (the cask URL 404s without them), `checksums.txt`, `packslip.sigstore.json`, SBOMs.
@@ -244,7 +245,8 @@ heraut releases the whole family. This part is template-copy, not generated — 
   the `workflow_dispatch` inputs, then make the job the one in `distribution.md` ("The release
   workflow"): checkout → `release-setup` → `release-build` → `release-publish`, each
   `adaouat/forge/.github/actions/<name>@<forge-sha> # <forge-tag>` (the same SHA as the tool's
-  forge release), with `contents`/`id-token`/`attestations: write` and
+  forge release), passing the five `MACOS_*` organization secrets to `release-build`'s
+  `macos-*` inputs, with `contents`/`id-token`/`attestations: write` and
   `HERAUT_CHECK_UPDATE: false` (the job runs heraut, not the tool). Keep the steps in the tool's own job — a reusable workflow would
   make forge the packslip signer and mise would refuse it (ADR-0015).
 - **mise install channel** — once the first release has a packslip, the tool installs with

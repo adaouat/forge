@@ -1,6 +1,6 @@
 # ADR-0019 — `release-build` signs and notarizes the macOS binaries
 
-**Status:** Proposed (amends [ADR-0015](0015-shared-release-build-and-publish.md))
+**Status:** Accepted (amends [ADR-0015](0015-shared-release-build-and-publish.md))
 **Date:** 2026-12-04
 
 ## Context

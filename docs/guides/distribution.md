@@ -22,6 +22,10 @@ live dependency.
   pre-generated in `before.hooks` from `<app> completion` / `<app> man`. It exists only for the
   cask; the raw binary stays the user-facing download.
 - **One SBOM per binary** (goreleaser `sboms`, via syft — pin it in the app's mise config).
+- **Signed and notarized darwin binaries** (goreleaser `notarize.macos`,
+  [ADR-0019](../adr/0019-release-build-signs-and-notarizes-macos.md)). One Developer ID
+  Application certificate and one App Store Connect API key serve every tool, stored once as
+  `adaouat` organization secrets and passed to `release-build`.
 
 ### Why raw binaries
 
@@ -56,7 +60,7 @@ be in `dist/` before `heraut release` runs. The three actions encode that order:
 | Action | Steps |
 |---|---|
 | [`release-setup`](../../.github/actions/release-setup/action.yml) | mise, the bootstrap heraut, GPG, bot identity, resolved `$VERSION` (a manual override is normalized: `1.2.3` → `v1.2.3`) |
-| [`release-build`](../../.github/actions/release-build/action.yml) | goreleaser build-only (forge owns the exact version) → copy versioned binaries out of `dist/artifacts.json` → `actions/attest` over `checksums.txt` → packslip manifest into `dist/` (both skipped for a non-public repository; see [Private repositories](#private-repositories)) |
+| [`release-build`](../../.github/actions/release-build/action.yml) | refuse a partial set of `macos-*` inputs → goreleaser build-only (forge owns the exact version; signs and notarizes the darwin binaries when the inputs are set) → fail unless every darwin binary is notarized → copy versioned binaries out of `dist/artifacts.json` → `actions/attest` over `checksums.txt` → packslip manifest into `dist/` (both skipped for a non-public repository; see [Private repositories](#private-repositories)) |
 | [`release-publish`](../../.github/actions/release-publish/action.yml) | `heraut check` → `heraut release --set-version "$VERSION"` (with `GH_TOKEN` *and* `GITHUB_TOKEN`, which heraut's PR attribution reads) → push the generated cask to the tap (skipped without a token) |
 
 They run as steps of the tool's own job — never wrap them in a reusable workflow: packslip and
@@ -87,6 +91,11 @@ jobs:
         with:
           app: <app>
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          macos-sign-p12: ${{ secrets.MACOS_SIGN_P12 }}
+          macos-sign-password: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          macos-notary-issuer-id: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          macos-notary-key-id: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          macos-notary-key: ${{ secrets.MACOS_NOTARY_KEY }}
       - uses: adaouat/forge/.github/actions/release-publish@<forge-sha> # <forge-tag>
         with:
           app: <app>
@@ -140,12 +149,32 @@ All channels consume the same raw binaries.
   build-only, the cask needs an explicit `url.template` and `ids: [homebrew]`, and a
   post-release step pushes it. Completions and the man page come from the cask's static
   `completions:`/`manpages:` fields — never `generate_completions_from_executable`, which runs
-  the unsigned binary and hangs under Gatekeeper. Validate the generated cask with
-  `goreleaser release --snapshot --clean` before the first real tag.
-  - **Gatekeeper.** The binaries aren't Developer ID-signed/notarized, so running a cask-installed
-    binary hangs until `com.apple.quarantine` is removed. The sample carries an opt-in
-    `hooks.post.install` that strips it — a deliberate bypass of a macOS check, decided per tool
-    (heraut has it) until signing+notarization ships.
+  the binary at install time (it hung under Gatekeeper while the binaries were unsigned).
+  Validate the generated cask with `goreleaser release --snapshot --clean` before the first
+  real tag.
+
+## Gatekeeper (macOS)
+
+The darwin binaries are signed with the family's Developer ID certificate (hardened runtime,
+Apple timestamp) and notarized ([ADR-0019](../adr/0019-release-build-signs-and-notarizes-macos.md)).
+A browser download or a cask install carries `com.apple.quarantine`; Gatekeeper then checks
+the notarization online on the first run. A bare binary cannot have the ticket stapled, so a
+first run offline can still warn. curl and mise downloads are not quarantined.
+
+- **Secrets.** `MACOS_SIGN_P12` (base64 of the `.p12` holding the certificate and its key),
+  `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_ISSUER_ID`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY`
+  (base64 of the App Store Connect `.p8`), as `adaouat` organization secrets.
+- **All or none.** `release-build` fails before the build if only some of the five are set:
+  goreleaser would otherwise sign without notarizing, silently. With none, it builds unsigned
+  and logs a `::warning::` when there are darwin binaries.
+- **No timeout gets through.** goreleaser waits up to 10 minutes (`timeout: 10m`) and only
+  logs a timeout. `release-build` fails the release unless each darwin binary logged
+  `notarized`, before anything is published; re-run the release. After a goreleaser bump, a
+  failure here can also mean the log line was reworded: update the check's pattern.
+- **Check a release:** `spctl --assess --type execute -vv <binary>` on a browser-downloaded copy
+  reports `source=Notarized Developer ID`.
+- **No quarantine-strip hook.** Casks must not remove `com.apple.quarantine`: it bypasses the
+  check that signing now passes.
 
 ## Private repositories
 

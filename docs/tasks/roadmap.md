@@ -1382,7 +1382,7 @@ Access → Integrations); store `MACOS_SIGN_P12` (base64), `MACOS_SIGN_PASSWORD`
 `MACOS_NOTARY_ISSUER_ID`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` (base64 of the `.p8`) as
 `adaouat` organization secrets.
 
-- [ ] **`release-build` passes the signing secrets to goreleaser.** Five optional inputs
+- [x] **`release-build` passes the signing secrets to goreleaser.** Five optional inputs
       (`macos-sign-p12`, `macos-sign-password`, `macos-notary-issuer-id`, `macos-notary-key-id`,
       `macos-notary-key`) exported to the goreleaser step as `MACOS_SIGN_P12` etc. A step before the
       build fails unless the five are all set or all empty. goreleaser is installed by
@@ -1399,6 +1399,23 @@ Access → Integrations); store `MACOS_SIGN_P12` (base64), `MACOS_SIGN_PASSWORD`
       with no `MACOS_SIGN_P12` and attempted with one; `actionlint` with a scratch caller;
       `goreleaser check` on the sample. Flip ADR-0019 to Accepted and add its pointer to
       ADR-0015's status line.
+
+      **Done:** facts checked in goreleaser v2.20.3's source before any design: `notarize.macos`
+      is OSS and runs in the build stage, before archives, SBOMs and checksums; quill sets the
+      hardened runtime and Apple's timestamp server; the signing identifier is the binary's file
+      name and cannot be set, so the `dev.adaouat.<tool>` idea was dropped. **Added mid-task, at
+      the user's request:** a release fails unless every darwin binary is confirmed notarized,
+      because goreleaser only logs a timeout. That needed goreleaser run in a plain step
+      (`goreleaser-action` now only installs it) so its log can be read; the check requires the
+      success line per path, so a reworded line fails closed. The timeout stays at goreleaser's
+      10m default. Both step scripts were tested by extracting them from `action.yml` with yq:
+      the guard over 6 input combinations and the check over 7 fixture logs, each red before
+      the step existed, plus a mutation that let partial sets or missing lines through (4
+      failures each). The check also fails, as it should, over a real unsigned goreleaser log.
+      The sample's block was tested by snapshot builds of a scratch module: skipped with the
+      variables unset or empty, attempted (and failing on a fake `.p12`) when set. Validated
+      offline only (`actionlint`, `goreleaser check`, `hk check`); no real `notarized` line has
+      been seen yet, so the first signed release is the real run.
 - [ ] **Apps adopt.** After the forge tag, in bifrost, heraut, hermes and skedda: bump the
       `release-build` SHA and pass the five secrets; add the `notarize.macos` block to
       `.goreleaser.yml` with the app's build id. heraut drops its cask quarantine hook. Each README
