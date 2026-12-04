@@ -1368,6 +1368,45 @@ config is loaded either way.*
       The real run is heraut's next release after the forge tag and its `release-setup` SHA bump.
       Not released or tagged here.
 
+## M26 — `release-build` signs and notarizes macOS binaries *([ADR-0019](../adr/0019-release-build-signs-and-notarizes-macos.md), amends ADR-0015)*
+
+*The owner joined the Apple Developer Program, 2026-12-04. No tool's darwin binaries are signed, so
+Gatekeeper blocks or hangs a quarantined copy. heraut's cask strips `com.apple.quarantine` to work
+around it, each README carries a Gatekeeper caveat, and casks cannot run the binary at install time
+(heraut T321). One Developer ID Application certificate and one App Store Connect team API key
+serve the whole family, through goreleaser's OSS `notarize.macos` (quill, runs on Linux).*
+
+**Prerequisite (the owner, outside the repos):** create the Developer ID Application certificate
+and export it with its key as a `.p12`; create a team API key in App Store Connect (Users and
+Access → Integrations); store `MACOS_SIGN_P12` (base64), `MACOS_SIGN_PASSWORD`,
+`MACOS_NOTARY_ISSUER_ID`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` (base64 of the `.p8`) as
+`adaouat` organization secrets.
+
+- [ ] **`release-build` passes the signing secrets to goreleaser.** Five optional inputs
+      (`macos-sign-p12`, `macos-sign-password`, `macos-notary-issuer-id`, `macos-notary-key-id`,
+      `macos-notary-key`) exported to the goreleaser step as `MACOS_SIGN_P12` etc. A step before the
+      build fails unless the five are all set or all empty. goreleaser is installed by
+      `goreleaser-action` (`install-only`) and run with its log kept; when signing, the release
+      fails unless every darwin binary in `dist/artifacts.json` logged `notarized` (a timeout
+      only logs in goreleaser). When unsigned, a `::warning::` if there are darwin binaries.
+      `goreleaser.sample.yml` gains the `notarize.macos` block (enabled only when
+      `MACOS_SIGN_P12` is non-empty, `wait: true`, `timeout: 10m`) and drops the commented-out
+      quarantine hook. `distribution.md` (job example,
+      Gatekeeper note) and the `new-tool` skill updated. Tests: the all-or-none guard over its
+      cases; the notarization check over fixture logs (all notarized, with ANSI colour, a timeout,
+      still pending, a path prefix, no darwin binary, a reworded line) and over a real unsigned
+      log; a snapshot build of a scratch Go module with the sample's block, showing it skipped
+      with no `MACOS_SIGN_P12` and attempted with one; `actionlint` with a scratch caller;
+      `goreleaser check` on the sample. Flip ADR-0019 to Accepted and add its pointer to
+      ADR-0015's status line.
+- [ ] **Apps adopt.** After the forge tag, in bifrost, heraut, hermes and skedda: bump the
+      `release-build` SHA and pass the five secrets; add the `notarize.macos` block to
+      `.goreleaser.yml` with the app's build id. heraut drops its cask quarantine hook. Each README
+      drops its Gatekeeper caveat. The first release of each is the real run:
+      `spctl --assess --type execute -vv` on a browser-downloaded darwin binary must report
+      `source=Notarized Developer ID`, and a cask install must run with no prompt. heraut's
+      roadmap gets a pointer here for revisiting T321.
+
 ## Explicitly NOT on this roadmap
 
 Per ADR-0001 Tier 3: config **schemas** and **merge semantics**, bifrost's hook runner and
