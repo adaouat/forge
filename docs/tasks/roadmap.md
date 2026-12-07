@@ -1227,7 +1227,7 @@ a flag or a tag is rewritten (`--pre-release …` → `--Pre-Release …`, `v1.4
 
 *Surfaced while rolling goreleaser 2.19.0 (cask `install_steps`) across the family, 2026-10-24.
 Only heraut and bifrost validate `.goreleaser.yml` in CI, through a per-app `goreleaser check` step
-that gets its binary from a `goreleaser` entry in the app's mise config. hermes and skedda have
+that gets its binary from a `goreleaser` entry in the app's mise config. hermes has
 neither, so a broken config there only surfaces at release time. The version also lives in two
 places (the app's mise pin and `release-build`'s action pin) and can drift apart.*
 
@@ -1244,18 +1244,18 @@ places (the app's mise pin and `release-build`'s action pin) and can drift apart
       `goreleaser-action` v7.2.3 `args: check` on 2.19.0), recorded as an ADR-0006 amendment. The
       version is hardcoded in both `go-ci.yml` and `release-build` with a "keep in step" comment
       in each — one repo, adjacent files, so no shared mechanism (YAGNI). No new input: presence
-      of the file decides. `goreleaser check` passes on depth-1 clones of heraut, bifrost, hermes
-      and skedda, so no `fetch-depth: 0`. Validated offline only: `actionlint` and the detect
+      of the file decides. `goreleaser check` passes on depth-1 clones of heraut, bifrost and
+      hermes, so no `fetch-depth: 0`. Validated offline only: `actionlint` and the detect
       script against forge (skips) and heraut/hermes (found); the job has not run in GitHub
       Actions — the apps-adopt task is the first real run. `docs/guides/new-tool.md` updated.
-- [x] **Apps adopt.** After the forge tag: bump the `go-ci.yml` SHA in bifrost, heraut, hermes and
-      skedda; remove the `goreleaser` entry from heraut's and bifrost's mise config and lock, and
-      their own `Check GoReleaser config` CI step; confirm the check runs green in all four. hermes
-      and skedda gain the check for free. Mind that heraut's and bifrost's local `goreleaser
+- [x] **Apps adopt.** After the forge tag: bump the `go-ci.yml` SHA in bifrost, heraut and hermes;
+      remove the `goreleaser` entry from heraut's and bifrost's mise config and lock, and
+      their own `Check GoReleaser config` CI step; confirm the check runs green in all three. hermes
+      gains the check for free. Mind that heraut's and bifrost's local `goreleaser
       check` / `--snapshot` workflow then needs the tool installed another way (docs note, or keep
       the mise entry for local use only); decide that with the user.
 
-      **Done:** all four apps pin forge v0.19.7 (`5faab04`) in `ci.yml` and `release.yml`;
+      **Done:** the apps pin forge v0.19.7 (`5faab04`) in `ci.yml` and `release.yml`;
       heraut's and bifrost's `Check GoReleaser config` steps are gone, and the `goreleaser` entry
       is dropped from their mise config and lock (user decision: forge's pin is the only one, no
       local copy to drift). Local use is `mise x goreleaser@2.19.0 -- goreleaser check`, noted in
@@ -1303,8 +1303,8 @@ also too large for one pass and would need splitting first.
       Mutation-check the filter. Validate the step with `actionlint` and a scratch caller. Update
       `distribution.md` and `goreleaser.sample.yml` (no `sboms:` block, no syft pin) and the
       `new-tool` skill. Flip ADR-0018 to Accepted and add its pointer to ADR-0015's status line.
-- [ ] **Apps adopt.** After the forge tag: bump the `release-build` SHA in bifrost, heraut, hermes
-      and skedda. Drop their `sboms:` block (and its mise-shim `env:`) and their syft entry in the
+- [ ] **Apps adopt.** After the forge tag: bump the `release-build` SHA in bifrost, heraut and
+      hermes. Drop their `sboms:` block (and its mise-shim `env:`) and their syft entry in the
       mise config and lock. Confirm that `release.assets` still matches `dist/*.sbom.json`; the
       Windows SBOM is now named `<asset>.sbom.json`. heraut's roadmap T322 note gets a pointer
       here. The first release of each app is the real run: score one of its SBOMs with sbomqs

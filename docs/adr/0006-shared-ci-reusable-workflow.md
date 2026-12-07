@@ -63,7 +63,7 @@ Host a reusable **lint + test** workflow at `forge/.github/workflows/go-ci.yml`
 ## Amendment (2026-10-24) — `goreleaser check` joins the shared workflow
 
 The scope line above left `goreleaser check` per-app. In practice only heraut and bifrost ran it
-(hermes and skedda never did, so a broken `.goreleaser.yml` surfaced only at release time), and
+(hermes never did, so a broken `.goreleaser.yml` surfaced only at release time), and
 the goreleaser version lived twice: the app's mise pin and `release-build`'s action pin.
 
 `go-ci.yml` gains a `goreleaser` job: it runs `goreleaser check` and does nothing when the caller
