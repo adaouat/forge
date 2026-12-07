@@ -1416,8 +1416,9 @@ Access → Integrations); store `MACOS_SIGN_P12` (base64), `MACOS_SIGN_PASSWORD`
       variables unset or empty, attempted (and failing on a fake `.p12`) when set. Validated
       offline only (`actionlint`, `goreleaser check`, `hk check`); no real `notarized` line has
       been seen yet, so the first signed release is the real run.
-- [ ] **Apps adopt.** After the forge tag, in bifrost, heraut, hermes and skedda: bump the
-      `release-build` SHA and pass the five secrets; add the `notarize.macos` block to
+- [ ] **Apps adopt.** After the forge tag, in bifrost, heraut and hermes: bump the
+      `release-build` SHA and pass the five secrets (organization secrets, which private
+      repositories on this plan do not get: a private tool stays unsigned, by choice); add the `notarize.macos` block to
       `.goreleaser.yml` with the app's build id. heraut drops its cask quarantine hook. Each README
       drops its Gatekeeper caveat. The first release of each is the real run:
       `spctl --assess --type execute -vv` on a browser-downloaded darwin binary must report
