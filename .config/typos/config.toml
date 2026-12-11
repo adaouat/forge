@@ -9,3 +9,5 @@ extend-ignore-re = ["`[0-9a-f]{7,40}`"]
 
 [default.extend-words]
 Ratatui = "Ratatui"
+# openssl flag (-passin), cited in docs/guides/distribution.md.
+passin = "passin"

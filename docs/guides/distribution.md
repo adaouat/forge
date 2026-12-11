@@ -167,14 +167,53 @@ first run offline can still warn. curl and mise downloads are not quarantined.
 - **All or none.** `release-build` fails before the build if only some of the five are set:
   goreleaser would otherwise sign without notarizing, silently. With none, it builds unsigned
   and logs a `::warning::` when there are darwin binaries.
-- **No timeout gets through.** goreleaser waits up to 10 minutes (`timeout: 10m`) and only
-  logs a timeout. `release-build` fails the release unless each darwin binary logged
-  `notarized`, before anything is published; re-run the release. After a goreleaser bump, a
-  failure here can also mean the log line was reworded: update the check's pattern.
+- **No timeout gets through.** goreleaser waits up to 10 minutes (`timeout: 10m`). Depending on
+  where the wait ends, a timeout either fails the build (`timeout waiting for notarize
+  submission response`) or only logs. For the second case, `release-build` fails the release
+  unless each darwin binary logged `notarized`, before anything is published; re-run the
+  release. After a goreleaser bump, a failure here can also mean the log line was reworded:
+  update the check's pattern.
 - **Check a release:** `spctl --assess --type execute -vv <binary>` on a browser-downloaded copy
   reports `source=Notarized Developer ID`.
 - **No quarantine-strip hook.** Casks must not remove `com.apple.quarantine`: it bypasses the
   check that signing now passes.
+
+### Setting up or renewing the certificate
+
+Learned on the first setup (2026-12). Work outside any repository, and keep the final `.p12`,
+its password and the `.p8` in a password manager.
+
+- **Re-package Keychain's `.p12` export.** Keychain writes the certificate with RC2-40
+  encryption. goreleaser's signer (quill, `go-pkcs12`) then reports `pkcs12: decryption
+  password incorrect` for a **correct** password if it has a non-ASCII character. Re-package
+  it as 3DES with an ASCII-only password; OpenSSL 3+ reads RC2-40 only with `-legacy`:
+  ```bash
+  read -s OLD; export OLD   # the Keychain export's password
+  openssl pkcs12 -legacy -in Certificates.p12 -passin env:OLD -nodes -out id.pem
+  export P="$(openssl rand -base64 24 | tr -d '/+=')"   # new password, save it
+  openssl pkcs12 -export -in id.pem -out developer-id.p12 -passout env:P \
+    -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 -name "Developer ID Application"
+  rm id.pem; unset OLD
+  ```
+- **Test locally before setting the secrets**, with the same goreleaser version
+  `release-build` pins, from any tool with the `notarize.macos` block. The three notary
+  variables must exist, even empty: goreleaser fails on an unset `{{ .Env.X }}`.
+  ```bash
+  export MACOS_SIGN_P12="$(base64 -i developer-id.p12)" MACOS_SIGN_PASSWORD="$P"
+  MACOS_NOTARY_ISSUER_ID= MACOS_NOTARY_KEY_ID= MACOS_NOTARY_KEY= \
+    mise x goreleaser@<version> -- goreleaser build --snapshot --clean --single-target
+  ```
+  It must log `signing`, then `will not try to notarize`. Set the three notary variables
+  (the key as base64 of the `.p8`) to test notarization too; it must log `notarized`.
+- **The first notarization of a new team can take hours.** Apple scans a new team's first
+  submissions in depth, so the 10-minute wait times out. Follow the submission with
+  `xcrun notarytool history --key <.p8> --key-id <id> --issuer <issuer>`, and release only once it
+  is `Accepted` and a local test notarizes within minutes. `xcrun notarytool log <id> …` explains
+  an `Invalid` one.
+- **Set the secrets from the tested values**, so no newline or typo slips in:
+  `printf %s "$B64" | gh secret set MACOS_SIGN_P12 --org adaouat --repos <tools>` and
+  `gh secret set MACOS_SIGN_PASSWORD --org adaouat --repos <tools> --body "$P"`. `--repos`
+  sets the secret's access to exactly those repositories.
 
 ## Private repositories
 
